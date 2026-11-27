@@ -111,7 +111,8 @@ Calls and SMS are never placed.
 ## Safety and privacy
 
 - Bluetooth/Wi-Fi are toggled only by the off/on checks and restored to the previous
-  state; media volume is raised to 50 % for the loopback and restored. Nothing else is
+  state (with shell/root, Bluetooth is also switched on for the Bluetooth checks if it was
+  off, and switched off again at the end); media volume is raised to 50 % for the loopback and restored. Nothing else is
   changed: no pairing, no partition writes, no user data deleted (only the app's own
   temp files and keystore keys).
 - Reports never contain IMEI, phone numbers, ICCID, serials, MAC/Bluetooth addresses,

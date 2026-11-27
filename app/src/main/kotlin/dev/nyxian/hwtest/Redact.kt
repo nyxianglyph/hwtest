@@ -14,16 +14,16 @@ object Redact {
         if (v.length >= 6 && v != "unknown") exact += v
     }
 
-    private val mac = Regex("""(?<![0-9A-Fa-f:])([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f:])""")
-    private val ip6 = Regex("""(?<![\w:])[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){3,8}(?![\w:])""")
+    private val mac = Regex("""(?<![0-9A-Fa-f\x3A])([0-9A-Fa-f]{2}[\x3A-]){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f\x3A])""")
+    private val ip6 = Regex("""(?<![\w\x3A])[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){3,8}(?![\w\x3A])""")
     private val ip4 = Regex("""(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])""")
     private val longNum = Regex("""(?<!\d)\d{14,22}(?!\d)""")
     private val phone = Regex("""\+\d{7,15}""")
-    private val email = Regex("""[\w.+-]+@[\w-]+\.[\w.-]+""")
-    private val ssid = Regex("""(?i)\b(b?ssid|networkname|wifi_name)(["']?\s*[=:]\s*)("[^"]*"|\S+)""")
-    private val ids = Regex("""(?i)\b(serialno|serial_number|serialnumber|serial|imei\d?|iccid|imsi|msisdn|meid|esn|android_id|device_unique_id|deviceuniqueid)(["']?\s*[=:]\s*)("[^"]*"|\S+)""")
-    private val gps = Regex("""(?i)\b(lat|lon|lng|latitude|longitude)(\s*[=:]\s*)-?\d+\.\d+""")
-    private val btName = Regex("""(?i)\b(name|alias|device_name|bluetooth_name)(\s*[=:]\s*)("[^"]*")""")
+    private val email = Regex("""[\w.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![\w@])""")
+    private val ssid = Regex("""(?i)\b(b?ssid|networkname|wifi_name)(["']?\s*[=\x3A]\s*)("[^"]*"|\S+)""")
+    private val ids = Regex("""(?i)\b(serialno|serial_number|serialnumber|serial|imei\d?|iccid|imsi|msisdn|meid|esn|android_id|device_unique_id|deviceuniqueid)(["']?\s*[=\x3A]\s*)("[^"]*"|\S+)""")
+    private val gps = Regex("""(?i)\b(lat|lon|lng|latitude|longitude)(\s*[=\x3A]\s*)-?\d+\.\d+""")
+    private val btName = Regex("""(?i)\b(name|alias|device_name|bluetooth_name)(\s*[=\x3A]\s*)("[^"]*")""")
 
     fun text(s: String?): String {
         if (s.isNullOrEmpty()) return s ?: ""

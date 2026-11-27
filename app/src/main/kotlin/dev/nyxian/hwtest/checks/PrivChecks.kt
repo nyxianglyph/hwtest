@@ -52,6 +52,7 @@ object PrivChecks {
         if (mode.equals("Enforcing", true)) s.pass() else s.fail("SELinux is $mode")
     }
 
+    private val appDomains = listOf("untrusted_app", "isolated_app", "ephemeral_app", "sdk_sandbox", "priv_app", "isolated_compute_app", "mediaprovider_app")
     private val reAvc = Regex("""avc:\s+denied\s+\{\s*([^}]+?)\s*\}""")
     private val reComm = Regex("""comm="([^"]+)"""")
     private val reS = Regex("""scontext=(\S+)""")
@@ -64,23 +65,34 @@ object PrivChecks {
         val lines = (logcat(c) + kmsg(c)).filter { it.contains("avc:") && it.contains("denied") }
         val groups = HashMap<String, Int>()
         var enforcing = 0
+        val appGroups = HashMap<String, Int>()
+        var shellCount = 0
         for (l in lines) {
             val perms = reAvc.find(l)?.groupValues?.get(1) ?: continue
-            val sc = reS.find(l)?.groupValues?.get(1)?.removePrefix("u:r:")?.removeSuffix(":s0") ?: "?"
+            // Strip MLS categories (they encode app uids).
+            val sc = reS.find(l)?.groupValues?.get(1)?.removePrefix("u:r:")?.substringBefore(":s0") ?: "?"
             val tc = reT.find(l)?.groupValues?.get(1)?.removePrefix("u:object_r:")?.removePrefix("u:r:")?.substringBefore(":s0") ?: "?"
             val cl = reC.find(l)?.groupValues?.get(1) ?: "?"
-            val comm = reComm.find(l)?.groupValues?.get(1) ?: "?"
+            if (sc == "shell") { shellCount++; continue } // adb / this tool's own shell commands
+            val app = appDomains.any { sc.startsWith(it) }
+            // App domains: comm is the app's thread/package name -> never reported.
+            val comm = if (app) "<app>" else reComm.find(l)?.groupValues?.get(1) ?: "?"
+            val key = "$sc -> $tc:$cl { $perms } comm=$comm"
+            if (app) { appGroups.merge(key, 1, Int::plus); continue }
             if (reP.find(l)?.groupValues?.get(1) == "0") enforcing++
-            groups.merge("$sc -> $tc:$cl { $perms } comm=$comm", 1, Int::plus)
+            groups.merge(key, 1, Int::plus)
         }
         // With root, kernel avc lines can appear in both logcat (auditd) and dmesg: line counts may double, groups do not.
         s.v("source", if (c.priv.root) "logcat+dmesg" else "logcat")
         s.v("lines", lines.size)
-        s.v("unique", groups.size)
-        s.v("enforcing_denials", enforcing)
-        s.v("top", groups.entries.sortedByDescending { it.value }.take(40).map { "${it.value}x ${Redact.text(it.key)}" })
-        s.v("domains", groups.keys.map { it.substringBefore(" ->") }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(20).associate { it.key to it.value })
-        if (groups.isEmpty()) s.pass("no denials in log buffers") else s.fail("${groups.size} unique denials (${lines.size} lines) since log start")
+        s.v("unique_system", groups.size)
+        s.v("enforcing_denials_system", enforcing)
+        s.v("top_system", groups.entries.sortedByDescending { it.value }.take(40).map { "${it.value}x ${Redact.text(it.key)}" })
+        s.v("domains_system", groups.entries.groupBy({ it.key.substringBefore(" ->") }, { it.value }).mapValues { it.value.sum() }.entries.sortedByDescending { it.value }.take(20).associate { it.key to it.value })
+        s.v("app_domain_unique", appGroups.size)
+        s.v("app_domain_top", appGroups.entries.sortedByDescending { it.value }.take(15).map { "${it.value}x ${Redact.text(it.key)}" })
+        s.v("shell_lines_ignored", shellCount)
+        if (groups.isEmpty()) s.pass("no system-domain denials (${appGroups.size} app-domain)") else s.fail("${groups.size} unique system-domain denials since log start")
     }
 
     private val reSvc = Regex("""^\[init\.svc\.([^\]]+)]: \[([^\]]*)]""")
@@ -183,7 +195,7 @@ object PrivChecks {
     private fun hals() = check("sys.hals", "HAL services (declared vs running)", Mode.PARALLEL, 90_000) { c, s ->
         need(c)
         val running = c.priv.run("service list", 15_000).orEmpty().lines().mapNotNull { l ->
-            Regex("""^\d+\s+([^:]+):""").find(l)?.groupValues?.get(1)?.trim()
+            Regex("""^\d+\s+([^\x3A]+):""").find(l)?.groupValues?.get(1)?.trim()
         }.toSet()
         s.v("service_count", running.size)
         // Declared AIDL HALs from the device manifest.
@@ -191,7 +203,7 @@ object PrivChecks {
             val m = reVintf.find(l) ?: return@mapNotNull null
             val flags = l.substringBefore(m.groupValues[2])
             if (!flags.contains("DM")) return@mapNotNull null
-            m.groupValues[2].takeIf { !it.contains("@") || !it.contains("::") }
+            m.groupValues[2].takeIf { !it.contains("@") && Regex("""\.I[A-Z]\w*/""").containsMatchIn(it) }
         }.toSet()
         var via = "vintf"
         if (declared.isEmpty()) {
@@ -249,7 +261,7 @@ object PrivChecks {
 
     private val reTemp = Regex("""Temperature\{mValue=([-\d.]+), mType=(\d+), mName=([^,]+), mStatus=(\d+)""")
 
-    private fun thermalZones() = check("sys.thermal", "Thermal sensors", Mode.PARALLEL, 30_000) { c, s ->
+    private fun thermalZones() = check("sys.thermal", "Thermal sensors", Mode.BACKGROUND, 30_000) { c, s ->
         need(c)
         val ts = c.priv.run("dumpsys thermalservice", 10_000).orEmpty()
         val hal = ts.substringAfter("Current temperatures from HAL:", "").lines().takeWhile { it.isBlank() || it.contains("Temperature{") }

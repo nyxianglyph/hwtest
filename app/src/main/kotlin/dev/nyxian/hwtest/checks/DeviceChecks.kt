@@ -62,7 +62,7 @@ object DeviceChecks {
             val ds = c.priv.run("dumpsys display", 10_000).orEmpty()
             val want = listOf("mBrightnessMin", "mBrightnessMax", "brightnessMinimum", "brightnessMaximum", "mBrightnessDefault",
                 "highBrightnessMode", "hbmMode", "mScreenBrightnessRangeMinimum", "mScreenBrightnessRangeMaximum", "mBrightnessRampRate")
-            s.v("brightness_info", ds.lines().map { it.trim() }.filter { l -> want.any { l.startsWith(it) || l.contains("$it=") } }.distinct().take(12))
+            s.v("brightness_info", ds.lines().map { it.trim() }.filter { l -> !l.contains("BrightnessEvent") && want.any { l.startsWith(it) || l.contains("$it=") } }.distinct().take(12))
             for (p in listOf("/sys/class/leds/lcd-backlight", "/sys/class/backlight/panel0-backlight", "/sys/class/leds/lcd-backlight1")) {
                 val max = c.priv.readFile("$p/max_brightness")?.trim()
                 if (!max.isNullOrEmpty() && max.all { it.isDigit() }) {

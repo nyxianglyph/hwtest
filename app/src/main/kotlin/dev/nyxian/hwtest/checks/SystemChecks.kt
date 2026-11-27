@@ -159,7 +159,7 @@ object SystemChecks {
         s.expect(n > 0, "no CPUs")
     }
 
-    private fun thermal() = check("thermal", "Thermal status", Mode.PARALLEL, 10_000) { c, s ->
+    private fun thermal() = check("thermal", "Thermal status", Mode.BACKGROUND, 10_000) { c, s ->
         val pm = c.svc<PowerManager>()!!
         val st = pm.currentThermalStatus
         val names = listOf("none", "light", "moderate", "severe", "critical", "emergency", "shutdown")
@@ -221,10 +221,13 @@ object SystemChecks {
             s.v("connected_hdcp", d.connectedHdcpLevel)
             s.v("max_hdcp", d.maxHdcpLevel)
             s.v("max_sessions", d.maxSessionCount)
-            val ses = try { d.openSession().also { d.closeSession(it) }; "ok" } catch (t: Throwable) { "failed: ${t.javaClass.simpleName}" }
+            val ses = try { d.openSession().also { d.closeSession(it) }; "ok" }
+                catch (_: android.media.NotProvisionedException) { "not_provisioned" }
+                catch (t: Throwable) { "failed: ${t.javaClass.simpleName}" }
             s.v("open_session", ses)
             when {
-                ses != "ok" -> s.fail("cannot open a DRM session")
+                ses == "not_provisioned" && lvl == "L1" -> s.pass("L1; session needs online provisioning (not attempted, normal before first DRM app use)")
+                ses != "ok" && ses != "not_provisioned" -> s.fail("cannot open a DRM session ($ses)")
                 lvl == "L1" -> s.pass()
                 else -> s.fail("security level $lvl (L1 expected on certified hardware)")
             }

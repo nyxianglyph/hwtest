@@ -183,6 +183,16 @@ class MainActivity : Activity() {
     }
 
     private fun runAll(o: Options) {
+        try { runAllInner(o) } catch (t: Throwable) {
+            android.util.Log.e("hwtest", "run failed", t)
+            Global.summary = "ERROR ${t.javaClass.simpleName}: ${t.message}"
+            runOnUiThread { status.text = Global.summary; runBtn.isEnabled = true }
+            Global.running = false
+            Global.done?.countDown()
+        }
+    }
+
+    private fun runAllInner(o: Options) {
         val started = System.currentTimeMillis()
         val t0 = SystemClock.elapsedRealtime()
         val priv = Priv(Global.ui)

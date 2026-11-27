@@ -63,9 +63,11 @@ object RadioChecks {
         return r
     }
 
-    private fun btAdapter() = check("bt", "Bluetooth adapter", Mode.PARALLEL, 15_000) { c, s ->
+    private fun btAdapter() = check("bt", "Bluetooth adapter", Mode.SEQUENTIAL, 15_000) { c, s ->
         val a = adapter(c)
         c.needPerm(Manifest.permission.BLUETOOTH_CONNECT)
+        s.v("enabled_at_start", a.isEnabled)
+        try { ensureOn(c, a) } catch (_: SkipException) {}
         s.v("enabled", a.isEnabled)
         s.v("le_feature", c.feature("android.hardware.bluetooth_le"))
         s.v("le_2m_phy", a.isLe2MPhySupported)
@@ -97,9 +99,10 @@ object RadioChecks {
         }
     }
 
-    private fun btBonded() = check("bt.bonded", "Bluetooth bonded devices", Mode.PARALLEL, 10_000) { c, s ->
+    private fun btBonded() = check("bt.bonded", "Bluetooth bonded devices", Mode.SEQUENTIAL, 10_000) { c, s ->
         val a = adapter(c)
         c.needPerm(Manifest.permission.BLUETOOTH_CONNECT)
+        try { ensureOn(c, a) } catch (_: SkipException) {}
         if (!a.isEnabled) { s.skip("Bluetooth is off"); return@check }
         val b = a.bondedDevices.orEmpty()
         s.v("count", b.size)
@@ -112,19 +115,21 @@ object RadioChecks {
         "le_audio" to BluetoothProfile.LE_AUDIO, "hid_device" to BluetoothProfile.HID_DEVICE,
     )
 
-    private fun btProfiles() = check("bt.profiles", "Bluetooth profile proxies", Mode.PARALLEL, 20_000) { c, s ->
+    private fun btProfiles() = check("bt.profiles", "Bluetooth profile proxies", Mode.SEQUENTIAL, 20_000) { c, s ->
         val a = adapter(c)
         c.needPerm(Manifest.permission.BLUETOOTH_CONNECT)
+        try { ensureOn(c, a) } catch (_: SkipException) {}
         if (!a.isEnabled) { s.skip("Bluetooth is off"); return@check }
         val got = java.util.concurrent.ConcurrentHashMap<String, Any>()
         val proxies = java.util.concurrent.ConcurrentHashMap<Int, BluetoothProfile>()
         val latch = CountDownLatch(profiles.size)
+        val t0 = SystemClock.elapsedRealtime()
         for ((name, id) in profiles) {
             val ok = try {
                 a.getProfileProxy(c.app, object : BluetoothProfile.ServiceListener {
                     override fun onServiceConnected(p: Int, proxy: BluetoothProfile) {
                         proxies[p] = proxy
-                        got[name] = mapOf("connected_devices" to (try { proxy.connectedDevices.size } catch (_: Throwable) { -1 }))
+                        got[name] = mapOf("connected_devices" to (try { proxy.connectedDevices.size } catch (_: Throwable) { -1 }), "bind_ms" to SystemClock.elapsedRealtime() - t0)
                         latch.countDown()
                     }
                     override fun onServiceDisconnected(p: Int) {}
@@ -132,8 +137,8 @@ object RadioChecks {
             } catch (_: Throwable) { false }
             if (!ok) { got[name] = "unavailable"; latch.countDown() }
         }
-        latch.waitMs(6_000)
-        for ((name, _) in profiles) got.putIfAbsent(name, "no proxy within 6 s")
+        latch.waitMs(15_000)
+        for ((name, _) in profiles) got.putIfAbsent(name, "no proxy within 15 s")
         for ((p, proxy) in proxies) try { a.closeProfileProxy(p, proxy) } catch (_: Throwable) {}
         val ordered = profiles.keys.associateWith { got[it] }
         s.v("profiles", ordered)
