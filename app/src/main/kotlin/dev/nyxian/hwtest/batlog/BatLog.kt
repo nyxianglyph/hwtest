@@ -401,6 +401,14 @@ class BatLogCmd : BroadcastReceiver() {
                     "start", "arm" -> BatLog.startOrArm(app, intent.getIntExtra("minutes", 0), intent.getIntExtra("interval_s", 900) * 1000L)
                     "stop" -> BatLog.stop(app, "stopped from adb")?.path?.let { "report: $it" } ?: "not recording"
                     "disarm" -> { BatLog.disarm(app); "disarmed" }
+                    "fastcharge" -> {
+                        // Starts the fast charge check headless; the report lands in /sdcard/hwtest/fastcharge-latest.*
+                        val noop = object : dev.nyxian.hwtest.fastcharge.FastCharge.Listener {
+                            override fun onSample(s: dev.nyxian.hwtest.fastcharge.FastCharge.Sample, phase: String) {}
+                            override fun onDone(r: dev.nyxian.hwtest.fastcharge.FastCharge.Result) {}
+                        }
+                        if (dev.nyxian.hwtest.fastcharge.FastCharge.start(app, noop) != null) "fastcharge started (about 60 s after plug-in)" else "fastcharge already running"
+                    }
                     else -> status(app)
                 }
             } catch (t: Throwable) { "error: ${t.javaClass.simpleName}: ${t.message}" }

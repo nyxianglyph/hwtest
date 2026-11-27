@@ -161,6 +161,32 @@ python3 host/hwtest.py batlog stop                     # or plug in
 python3 host/hwtest.py batlog pull
 ```
 
+## Fast charge check
+
+Main screen → **Fast charge ›**. Needs root (read-only: nothing is written to sysfs).
+
+Battery below 80 %, tap **Start**, plug in the charger and cable to check (or start with it
+plugged), keep the screen open. Samples every 2 s for 60 s after plug-in: charger type,
+PD/Xiaomi verification, charge pump state, battery current/voltage/watts, input power, the
+framework's max charging current × voltage (what the lockscreen "charging rapidly" label uses).
+Then reads the charging services' state, `dumpsys battery`, charger/PD/verify dmesg lines and
+related avc denials. **Share** sends the text report.
+
+Verdict: *Fast charge active* (`pd_authentication=1` and `cp_master/online=1`), *Charge pump
+active, adapter not Xiaomi-verified*, *Adapter verified, charge pump off*, *Xiaomi adapter not
+verified* (PD seen, `pd_authentication=0`) or *Plain charger / cable limit*. The sign of
+`bms/current_now` while charging is detected from the samples, not assumed.
+
+Report: `/sdcard/hwtest/fastcharge-<time>.txt/.json` and `fastcharge-latest.*`. From a computer:
+
+```bash
+python3 host/hwtest.py fastcharge            # start, wait, pull, print
+python3 host/hwtest.py fastcharge --pull-only
+```
+
+`pd_adapter/adapter_id` and `adapter_svid` are read once at the end (each read queries the adapter
+over PD). The charger driver logs every sysfs read; those echoes are left out of the dmesg section.
+
 ## Safety and privacy
 
 - Bluetooth/Wi-Fi are toggled only by the off/on checks and restored to the previous
@@ -189,5 +215,7 @@ app/src/main/kotlin/dev/nyxian/hwtest/
   HwInstrumentation.kt  adb entry point
   checks/            one file per area
   batlog/            battery log: recorder (alarms, job, adb receiver), analysis, screen
-host/hwtest.py       install / run / pull / show / diff / batlog
+  fastcharge/        fast charge check: sampler, verdict, report, screen
+  ShareProvider.kt   read-only provider for the Share button
+host/hwtest.py       install / run / pull / show / diff / batlog / fastcharge
 ```

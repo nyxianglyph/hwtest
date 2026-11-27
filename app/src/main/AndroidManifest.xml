@@ -81,6 +81,18 @@
             android:screenOrientation="portrait"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density" />
 
+        <activity
+            android:name=".fastcharge.FastChargeActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density" />
+
+        <provider
+            android:name=".ShareProvider"
+            android:authorities="dev.nyxian.hwtest.share"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
         <receiver android:name=".batlog.BatLogAlarm" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

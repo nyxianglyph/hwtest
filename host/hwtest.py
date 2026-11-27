@@ -16,6 +16,7 @@ Standard library only. Use -s SERIAL to pick a device (or ANDROID_SERIAL).
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -320,6 +321,40 @@ def cmd_batlog(a):
         batlog_show(a.file)
 
 
+def cmd_fastcharge(a):
+    """Fast charge check: start on the phone (unless --pull-only), wait for the report, pull it, print the top."""
+    def latest():
+        for d in REMOTE_DIRS[:2]:
+            t = adb_cat(a.serial, f"{d}/fastcharge-latest.txt")
+            if t.startswith("HW Test"):
+                return t
+        return adb(["exec-out", "run-as", PKG, "cat", "files/fastcharge/fastcharge-latest.txt"], a.serial, check=False)
+    before = latest() if not a.pull_only else None
+    if not a.pull_only:
+        print(batlog_cmd(a.serial, "fastcharge"))
+        print("plug the charger in now if it is not; waiting for the report (up to ~3 min) ...")
+        deadline = time.time() + 200
+        while time.time() < deadline:
+            time.sleep(5)
+            t = latest()
+            if t.startswith("HW Test") and t != before:
+                break
+        else:
+            sys.exit("no new report; check the phone")
+    t = latest()
+    if not t.startswith("HW Test"):
+        sys.exit("no fast charge report on the phone yet")
+    os.makedirs(a.out, exist_ok=True)
+    m = re.search(r"Started (\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)", t)
+    stamp = "".join(m.groups()[:3]) + "-" + "".join(m.groups()[3:]) if m else time.strftime("%Y%m%d-%H%M")
+    path = os.path.join(a.out, f"fastcharge-{stamp}.txt")
+    with open(path, "w") as f:
+        f.write(t)
+    cut = t.find("\nRAW VALUES")
+    print(t if cut < 0 else t[:cut])
+    print(f"saved {path}")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("-s", "--serial", default=os.environ.get("ANDROID_SERIAL"))
@@ -356,6 +391,11 @@ def main():
     b.add_argument("--interval", type=int, help="sample interval in seconds (default 900)")
     b.add_argument("-o", "--out", default="reports")
     b.set_defaults(fn=cmd_batlog)
+
+    fc = sub.add_parser("fastcharge", help="fast charge check (60 s after plug-in), pull and print the report")
+    fc.add_argument("--pull-only", action="store_true", help="only pull the latest report")
+    fc.add_argument("-o", "--out", default="reports")
+    fc.set_defaults(fn=cmd_fastcharge)
 
     a = p.parse_args()
     a.fn(a)

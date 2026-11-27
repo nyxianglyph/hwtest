@@ -270,7 +270,11 @@ class MainActivity : Activity() {
         runRow.addView(tv(13.5f, Pal.text, bold = true).apply {
             text = "Battery\nlog ›"; gravity = Gravity.CENTER; background = rounded(Pal.surface2, 14f, Pal.stroke); isClickable = true
             setOnClickListener { startActivity(Intent(this@MainActivity, dev.nyxian.hwtest.batlog.BatLogActivity::class.java)) }
-        }, LinearLayout.LayoutParams(dp(96), dp(54)).apply { leftMargin = dp(8) })
+        }, LinearLayout.LayoutParams(dp(84), dp(54)).apply { leftMargin = dp(8) })
+        runRow.addView(tv(13.5f, Pal.text, bold = true).apply {
+            text = "Fast\ncharge ›"; gravity = Gravity.CENTER; background = rounded(Pal.surface2, 14f, Pal.stroke); isClickable = true
+            setOnClickListener { startActivity(Intent(this@MainActivity, dev.nyxian.hwtest.fastcharge.FastChargeActivity::class.java)) }
+        }, LinearLayout.LayoutParams(dp(84), dp(54)).apply { leftMargin = dp(8) })
         root.addView(runRow, lp(top = 12))
 
         // Progress
