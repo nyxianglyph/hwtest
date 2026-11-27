@@ -28,6 +28,10 @@ adb install -r -g app/build/outputs/apk/debug/app-debug.apk
 `-g` grants all runtime permissions up front. Without it the app asks on the first run;
 checks whose permission is denied report SKIP.
 
+`python3 host/hwtest.py install` does the same and also gives the app its own extra access:
+all-files access (reports in `/sdcard/hwtest`), and `DUMP` + usage-stats access so the battery
+log can read batterystats without root.
+
 ## Run
 
 **On the phone:** open *HW Test*, pick the options, tap **Run all**. The **Console** tab
@@ -118,6 +122,45 @@ StrongBox, and the system section above.
 
 Calls and SMS are never placed.
 
+## Battery log (overnight drain)
+
+Answers "what drew how much while I slept". Main screen → **Battery log ›**.
+
+1. Charge to 100 %. While still plugged in, open Battery log, pick when to stop
+   (default: at plug-in) and tap **Start when unplugged** (or `hwtest.py batlog start`
+   over adb while the cable is in).
+2. Unplug and leave the phone. Recording starts at unplug (checked once a minute while armed).
+3. In the morning plug in (that ends it) or tap **Stop and analyse**. Then read the report on
+   the phone, or `python3 host/hwtest.py batlog pull`.
+
+How it records, cheaply: a sample every 15 min from an exact while-idle alarm (level, charge
+counter, current, voltage, temperature, screen, doze, airplane, Wi-Fi, network, RAT, signal);
+no wake lock loop, no foreground service. At start `dumpsys batterystats --reset` (app with DUMP,
+or root) and a snapshot of `/sys/class/wakeup` (root); at the end one `dumpsys batterystats -c`
+and a second snapshot. A charging job ends the recording right at plug-in; a reboot re-arms it.
+
+Report (`/sdcard/hwtest/batlog-<time>.json/.txt`, `batlog-latest.*`):
+- plain summary first: drain mAh, mAh/h, %/h; screen off / AOD / on; floor (lowest 30-min
+  screen-off window) vs average; CPU awake %, wake-ups/h; mobile radio time, signal, RAT;
+  top 5 apps by mobile radio time, by wake-ups, by wake lock time; top kernel wakeup reasons;
+  the app's own share;
+- drain split by screen state and by connectivity (Wi-Fi connected / cellular only / radio off),
+  using the batterystats history (charge, screen, radio state over time); per hour table;
+- per app (by package name): wake lock time, alarm and network wake-ups, mobile radio time,
+  mobile/Wi-Fi bytes, CPU, GPS, sensors, foreground service, jobs, top wake lock tag;
+- kernel: wakeup reasons, wake locks, `/sys/class/wakeup` deltas; modem; awake; all samples.
+
+Attribution is by time and counts, not by batterystats' per-app mAh: without a
+`power_profile.xml` those estimates are meaningless. mAh come only from the fuel gauge.
+Without root and without DUMP only the drain and the sampled states are reported.
+
+```bash
+python3 host/hwtest.py batlog start [--minutes 480]   # arms if the phone is charging
+python3 host/hwtest.py batlog status
+python3 host/hwtest.py batlog stop                     # or plug in
+python3 host/hwtest.py batlog pull
+```
+
 ## Safety and privacy
 
 - Bluetooth/Wi-Fi are toggled only by the off/on checks and restored to the previous
@@ -129,6 +172,9 @@ Calls and SMS are never placed.
   SSIDs, account names or coordinates. These are not read at all where possible, and all
   free text (command output, error messages) passes a redaction filter.
   Third-party app names are not listed in crash counts.
+- The battery log names apps by package name (that is its purpose); wake lock and alarm tags
+  pass the same redaction filter (account names, numbers, addresses). Its only state change is
+  the batterystats reset at start (the system's battery usage history starts over).
 
 ## Layout
 
@@ -142,5 +188,6 @@ app/src/main/kotlin/dev/nyxian/hwtest/
   MainActivity.kt    UI and autorun
   HwInstrumentation.kt  adb entry point
   checks/            one file per area
-host/hwtest.py       install / run / pull / show / diff
+  batlog/            battery log: recorder (alarms, job, adb receiver), analysis, screen
+host/hwtest.py       install / run / pull / show / diff / batlog
 ```

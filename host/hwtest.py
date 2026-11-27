@@ -6,6 +6,10 @@
   hwtest.py pull [-o DIR]            pull the latest report (json + txt)
   hwtest.py show REPORT.json         print summary and FAIL list
   hwtest.py diff A.json B.json       compare two runs (status changes, value changes)
+  hwtest.py batlog start [--minutes N]   battery log: start now, or arm (starts at unplug) if charging
+  hwtest.py batlog status|stop|disarm    control it; stop writes the report
+  hwtest.py batlog pull [-o DIR]         pull batlog-latest.json/.txt and print the summary
+  hwtest.py batlog show FILE.json|txt    print a pulled battery log
 
 Standard library only. Use -s SERIAL to pick a device (or ANDROID_SERIAL).
 """
@@ -37,6 +41,11 @@ def cmd_install(a):
     if not os.path.exists(apk):
         sys.exit(f"APK not found: {apk} (build with ./gradlew assembleDebug)")
     print(adb(["install", "-r", "-g", apk], a.serial).strip())
+    # The app's own extra access: /sdcard/hwtest reports, and batterystats without root (battery log).
+    for c in (["appops", "set", PKG, "MANAGE_EXTERNAL_STORAGE", "allow"], ["pm", "grant", PKG, "android.permission.DUMP"],
+              ["pm", "grant", PKG, "android.permission.INTERACT_ACROSS_USERS"],
+              ["appops", "set", PKG, "GET_USAGE_STATS", "allow"]):
+        adb(["shell"] + c, a.serial, check=False)
 
 
 def adb_cat(serial, path):
@@ -247,6 +256,70 @@ def cmd_diff(a):
             print(f"  only B: {i} ({rb[i]['status']})")
 
 
+def batlog_cmd(serial, cmd, extra=()):
+    out = adb(["shell", "am", "broadcast", "-n", f"{PKG}/.batlog.BatLogCmd", "--es", "cmd", cmd] + list(extra), serial, check=False, timeout=180)
+    data = out.split('data="', 1)[1].rsplit('"', 1)[0] if 'data="' in out else out.strip()
+    return data
+
+
+def batlog_pull(serial, out_dir):
+    os.makedirs(out_dir, exist_ok=True)
+    for d in REMOTE_DIRS[:2]:
+        data = adb_cat(serial, f"{d}/batlog-latest.json")
+        if data.strip().startswith("{"):
+            break
+    else:
+        data = adb(["exec-out", "run-as", PKG, "cat", "files/batlog/reports/batlog-latest.json"], serial, check=False)
+        d = None
+        if not data.strip().startswith("{"):
+            sys.exit("no battery log report on the phone yet")
+    rep = json.loads(data)
+    stamp = rep.get("started", "")[:16].replace(":", "").replace("-", "").replace("T", "-")
+    name = f"{rep.get('device', {}).get('device', 'dev')}-batlog-{stamp}"
+    js = os.path.join(out_dir, name + ".json")
+    with open(js, "w") as f:
+        f.write(data)
+    txt = os.path.join(out_dir, name + ".txt")
+    t = adb_cat(serial, f"{d}/batlog-latest.txt") if d else ""
+    with open(txt, "w") as f:
+        f.write(t or "\n".join(rep.get("summary", [])) + "\n")
+    return js, txt
+
+
+def batlog_show(path):
+    if path.endswith(".json"):
+        rep = load(path)
+        txt = os.path.splitext(path)[0] + ".txt"
+        if os.path.exists(txt):
+            path = txt
+        else:
+            print("\n".join(rep.get("summary", [])))
+            return
+    with open(path) as f:
+        text = f.read()
+    # Header + summary + the drain tables; the rest stays in the file.
+    cut = text.find("\nAPPS ")
+    print(text if cut < 0 else text[:cut] + f"\n... full report: {path}")
+
+
+def cmd_batlog(a):
+    if a.action == "start":
+        extra = ["--ei", "minutes", str(a.minutes)]
+        if a.interval:
+            extra += ["--ei", "interval_s", str(a.interval)]
+        print(batlog_cmd(a.serial, "start", extra))
+    elif a.action in ("stop", "status", "disarm"):
+        print(batlog_cmd(a.serial, a.action))
+    elif a.action == "pull":
+        js, txt = batlog_pull(a.serial, a.out)
+        print(f"saved {js}\n      {txt}\n")
+        batlog_show(js)
+    elif a.action == "show":
+        if not a.file:
+            sys.exit("batlog show FILE.json|txt")
+        batlog_show(a.file)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("-s", "--serial", default=os.environ.get("ANDROID_SERIAL"))
@@ -275,6 +348,14 @@ def main():
     d.add_argument("--all", action="store_true", help="also show noisy per-run values")
     d.add_argument("--tolerance", type=float, default=0.25, help="ignore numeric changes below this fraction (default 0.25)")
     d.set_defaults(fn=cmd_diff)
+
+    b = sub.add_parser("batlog", help="overnight battery log")
+    b.add_argument("action", choices=["start", "status", "stop", "disarm", "pull", "show"])
+    b.add_argument("file", nargs="?")
+    b.add_argument("--minutes", type=int, default=0, help="stop after N minutes (default: at plug-in)")
+    b.add_argument("--interval", type=int, help="sample interval in seconds (default 900)")
+    b.add_argument("-o", "--out", default="reports")
+    b.set_defaults(fn=cmd_batlog)
 
     a = p.parse_args()
     a.fn(a)

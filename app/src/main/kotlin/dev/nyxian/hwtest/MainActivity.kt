@@ -62,7 +62,7 @@ object Global {
 }
 
 /** Dark palette (GitHub-dark like). */
-private object Pal {
+internal object Pal {
     const val bg = 0xFF0D1117.toInt()
     const val surface = 0xFF161B22.toInt()
     const val surface2 = 0xFF21262D.toInt()
@@ -265,7 +265,13 @@ class MainActivity : Activity() {
             text = "Run all"; gravity = Gravity.CENTER; background = rounded(Pal.accent, 14f)
             isClickable = true; setOnClickListener { startRun(optsFromUi()) }
         }
-        root.addView(runBtn, lp(hgt = dp(54), top = 12))
+        val runRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        runRow.addView(runBtn, LinearLayout.LayoutParams(0, dp(54), 1f))
+        runRow.addView(tv(13.5f, Pal.text, bold = true).apply {
+            text = "Battery\nlog ›"; gravity = Gravity.CENTER; background = rounded(Pal.surface2, 14f, Pal.stroke); isClickable = true
+            setOnClickListener { startActivity(Intent(this@MainActivity, dev.nyxian.hwtest.batlog.BatLogActivity::class.java)) }
+        }, LinearLayout.LayoutParams(dp(96), dp(54)).apply { leftMargin = dp(8) })
+        root.addView(runRow, lp(top = 12))
 
         // Progress
         progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
