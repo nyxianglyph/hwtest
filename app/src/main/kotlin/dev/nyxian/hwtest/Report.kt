@@ -2,6 +2,7 @@ package dev.nyxian.hwtest
 
 import android.content.Context
 import android.os.Build
+import android.os.Environment
 import android.os.SystemClock
 import org.json.JSONArray
 import org.json.JSONObject
@@ -147,21 +148,41 @@ object Report {
         return sb.toString()
     }
 
-    /** Writes reports to external files dir (adb pull) and internal files dir (run-as fallback). */
-    fun write(c: Context, json: JSONObject): List<File> {
+    /**
+     * Public report folder: /sdcard/hwtest with all-files access, else /sdcard/Documents/hwtest
+     * (apps may create files there without any permission).
+     */
+    fun publicDir(): File {
+        val root = Environment.getExternalStorageDirectory()
+        return if (Environment.isExternalStorageManager()) File(root, "hwtest")
+        else File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "hwtest")
+    }
+
+    /**
+     * Writes hwtest-<stamp>.json/.txt/.log plus latest.* to the public folder, and a copy to the
+     * internal files dir (`adb exec-out run-as dev.nyxian.hwtest cat files/reports/latest.json`).
+     * Returns the public JSON file (or the internal one if public storage failed).
+     */
+    fun write(c: Context, json: JSONObject, log: String): File {
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date())
         val text = toText(json)
         val js = json.toString(2)
-        val out = ArrayList<File>()
-        for (base in listOfNotNull(c.getExternalFilesDir(null), c.filesDir)) {
-            val dir = File(base, "reports").apply { mkdirs() }
-            File(dir, "hwtest-$stamp.json").writeText(js)
-            File(dir, "hwtest-$stamp.txt").writeText(text)
-            File(dir, "latest.json").writeText(js)
-            File(dir, "latest.txt").writeText(text)
-            out += File(dir, "latest.json")
+        var main: File? = null
+        for (dir in listOf(publicDir(), File(c.filesDir, "reports"))) {
+            try {
+                dir.mkdirs()
+                val f = File(dir, "hwtest-$stamp.json")
+                f.writeText(js)
+                File(dir, "hwtest-$stamp.txt").writeText(text)
+                File(dir, "hwtest-$stamp.log").writeText(log)
+                // latest.* may belong to a previous install (scoped storage): replace if possible.
+                for ((n, body) in listOf("latest.json" to js, "latest.txt" to text, "latest.log" to log)) {
+                    try { File(dir, n).apply { if (exists() && !canWrite()) delete() }.writeText(body) } catch (_: Throwable) {}
+                }
+                if (main == null) main = f
+            } catch (_: Throwable) {}
         }
-        return out
+        return main ?: File(c.filesDir, "reports/latest.json")
     }
 
     fun iso(t: Long): String = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.ROOT).apply { timeZone = TimeZone.getDefault() }.format(Date(t))

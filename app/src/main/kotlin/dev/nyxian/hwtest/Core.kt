@@ -82,6 +82,8 @@ interface UiHooks {
     /** Shows or updates a user prompt (key identifies the prompt); null text removes it. */
     fun prompt(key: String, text: String?)
     fun progress(text: String)
+    /** Appends a line to the console (already redacted by the caller or not, it is redacted here). */
+    fun log(line: String)
     /** Runs [block] on the UI thread with the activity and waits for it. */
     fun <T> onUi(block: (Activity) -> T): T
 }
@@ -117,6 +119,8 @@ class Ctx(
         val missing = perms.filter { !has(it) }
         if (missing.isNotEmpty()) throw SkipException("permission not granted: " + missing.joinToString { it.substringAfterLast('.') })
     }
+
+    fun log(line: String) = ui.log(Redact.text(line))
 
     fun feature(name: String) = app.packageManager.hasSystemFeature(name)
 

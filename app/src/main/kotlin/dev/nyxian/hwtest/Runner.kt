@@ -17,7 +17,17 @@ import java.util.concurrent.TimeoutException
  *  6. Wait for BACKGROUND, run restore actions.
  * A check never stops the run: exceptions become FAIL, timeouts become FAIL "timeout".
  */
-class Runner(private val ctx: Ctx, private val listener: (List<Result>) -> Unit) {
+/** Progress callbacks for the UI / console. */
+interface RunListener {
+    fun started(def: CheckDef, n: Int, total: Int)
+    fun finished(def: CheckDef, results: List<Result>, ms: Long, done: Int, total: Int)
+}
+
+class Runner(private val ctx: Ctx, private val listener: RunListener) {
+    private val startedN = java.util.concurrent.atomic.AtomicInteger()
+    private val doneN = java.util.concurrent.atomic.AtomicInteger()
+    @Volatile private var total = 0
+
     private val exec = Executors.newCachedThreadPool { r -> Thread(r, "hwtest-check").apply { isDaemon = true } }
     val all = java.util.Collections.synchronizedList(ArrayList<Result>())
     var restoreLog: List<String> = emptyList()
@@ -28,6 +38,7 @@ class Runner(private val ctx: Ctx, private val listener: (List<Result>) -> Unit)
             (o.only.isEmpty() || o.only.any { c.id == it || c.id.startsWith("$it.") || c.id.startsWith(it) }) &&
                 o.skip.none { c.id == it || c.id.startsWith("$it.") }
         }
+        total = selected.size
         val byMode = selected.groupBy { it.mode }
 
         val bg = byMode[Mode.BACKGROUND].orEmpty().map { def -> def to exec.submit<List<Result>> { runOne(def) } }
@@ -45,10 +56,11 @@ class Runner(private val ctx: Ctx, private val listener: (List<Result>) -> Unit)
         inter.forEach { it.getQuiet() }
 
         for ((def, f) in bg) {
-            ctx.ui.progress("Waiting for ${def.title}…")
+            if (!f.isDone) { ctx.ui.progress("Waiting for ${def.title}…"); ctx.log("… waiting for ${def.id} (${def.title})") }
             f.getQuiet()
         }
         restoreLog = ctx.runRestores()
+        for (l in restoreLog) ctx.log("restore: $l")
         exec.shutdown()
         return all.toList()
     }
@@ -57,6 +69,7 @@ class Runner(private val ctx: Ctx, private val listener: (List<Result>) -> Unit)
 
     fun runOne(def: CheckDef): List<Result> {
         ctx.ui.progress("Running ${def.title}…")
+        listener.started(def, startedN.incrementAndGet(), total)
         val sink = Sink(def)
         val t0 = SystemClock.elapsedRealtime()
         val f = exec.submit { def.body(ctx, sink) }
@@ -81,9 +94,8 @@ class Runner(private val ctx: Ctx, private val listener: (List<Result>) -> Unit)
             }
             if (r === sink.main) r.durationMs = dt
         }
-        // A main result with no verdict of its own but subs: summarize.
         all += res
-        listener(res)
+        listener.finished(def, res, dt, doneN.incrementAndGet(), total)
         return res
     }
 }

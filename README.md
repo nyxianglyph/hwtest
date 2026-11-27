@@ -30,9 +30,13 @@ checks whose permission is denied report SKIP.
 
 ## Run
 
-**On the phone:** open *HW Test*, pick the options, tap **Run all**. A yellow banner asks
-for the few hand actions (hold an NFC tag, cover the top of the screen); each waits 25 s
-and otherwise ends as NEEDS-USER.
+**On the phone:** open *HW Test*, pick the options, tap **Run all**. The **Console** tab
+streams every step like `apt` (check start, verdict, measured values, each privileged
+command) with a progress bar at the bottom; the **Results** tab groups the checks by
+area (tap a row for all values, tap a PASS/FAIL/SKIP/NEEDS-USER counter to filter).
+A yellow banner asks for the few hand actions (hold an NFC tag, cover the top of the
+screen); each waits 25 s and otherwise ends as NEEDS-USER. Opening the app shows the
+last report.
 
 **From a computer** (recommended; adds the shell tier, see below):
 
@@ -40,8 +44,9 @@ and otherwise ends as NEEDS-USER.
 python3 host/hwtest.py run
 ```
 
-This runs `am instrument`, waits for the report, pulls it into `reports/` and prints
-the summary with all FAIL items. Useful options:
+This runs `am instrument`, waits for the report, pulls it (json, txt, console log) into
+`reports/`, reopens the app on the phone so the result stays on screen, and prints the
+summary with all FAIL items. Useful options:
 
 | option | effect |
 | --- | --- |
@@ -78,8 +83,13 @@ python3 host/hwtest.py show reports/degas-ourrom-….json
 added/removed items, numbers within ±25 % and per-run noise such as timings are hidden;
 use `--all` to see everything), then checks present in only one report.
 
-Reports on the phone: `/sdcard/Android/data/dev.nyxian.hwtest/files/reports/`
-(`latest.json`, `latest.txt` and time-stamped copies).
+Reports on the phone: **`/sdcard/hwtest/`** — `hwtest-<time>.json`, `.txt` (readable
+report), `.log` (the console output) and `latest.*` copies. Writing there needs
+"All files access" for HW Test: an adb run grants it automatically
+(`appops set dev.nyxian.hwtest MANAGE_EXTERNAL_STORAGE allow`); on the phone, tap
+"Use /sdcard/hwtest" under Options. Without it the app writes to
+`/sdcard/Documents/hwtest/`. A copy always stays in the app's internal storage
+(`adb exec-out run-as dev.nyxian.hwtest cat files/reports/latest.json`).
 
 ## Privilege tiers
 

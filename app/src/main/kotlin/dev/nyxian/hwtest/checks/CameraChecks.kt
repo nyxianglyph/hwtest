@@ -110,6 +110,7 @@ object CameraChecks {
                 })
             }
             info.pass()
+            c.log("   camera $id: ${facing(ch.get(CameraCharacteristics.LENS_FACING))}, ${describe(ch)["sensor_mp"]} MP — still, video, torch")
             val still = s.sub("camera.$id.still", "Camera $id still capture")
             try { stillCapture(c, cm, id, ch, still) } catch (t: Throwable) { still.fail("${t.javaClass.simpleName}: ${t.message}") }
             if (still.status == dev.nyxian.hwtest.Status.FAIL) failures += "camera $id still"

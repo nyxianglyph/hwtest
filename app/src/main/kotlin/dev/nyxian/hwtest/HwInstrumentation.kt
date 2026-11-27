@@ -23,6 +23,10 @@ class HwInstrumentation : Instrumentation() {
         start()
     }
 
+    private fun sh(ui: android.app.UiAutomation, cmd: String) {
+        try { android.os.ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(cmd)).use { it.readBytes() } } catch (_: Throwable) {}
+    }
+
     override fun onStart() {
         super.onStart()
         val out = Bundle()
@@ -33,7 +37,9 @@ class HwInstrumentation : Instrumentation() {
             val pkg = ctx.packageName
             val req = ctx.packageManager.getPackageInfo(pkg, PackageManager.GET_PERMISSIONS).requestedPermissions.orEmpty()
             for (p in req) try { ui.grantRuntimePermission(pkg, p) } catch (_: Throwable) {}
-            try { ui.executeShellCommand("input keyevent KEYCODE_WAKEUP").close() } catch (_: Throwable) {}
+            // All-files access so reports can go to /sdcard/hwtest (app's own permission only).
+            sh(ui, "appops set $pkg MANAGE_EXTERNAL_STORAGE allow")
+            sh(ui, "input keyevent KEYCODE_WAKEUP")
             val done = CountDownLatch(1)
             Global.done = done
             val i = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("autorun", true)

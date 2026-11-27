@@ -18,7 +18,8 @@ import time
 
 PKG = "dev.nyxian.hwtest"
 RUNNER = f"{PKG}/.HwInstrumentation"
-REMOTE_DIR = f"/sdcard/Android/data/{PKG}/files/reports"
+# Report folders on the phone, in the order the app prefers them.
+REMOTE_DIRS = ["/sdcard/hwtest", "/sdcard/Documents/hwtest", f"/sdcard/Android/data/{PKG}/files/reports"]
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_APK = os.path.join(HERE, "..", "app", "build", "outputs", "apk", "debug", "app-debug.apk")
 
@@ -38,28 +39,40 @@ def cmd_install(a):
     print(adb(["install", "-r", "-g", apk], a.serial).strip())
 
 
+def adb_cat(serial, path):
+    r = subprocess.run(["adb"] + (["-s", serial] if serial else []) + ["exec-out", "cat", path], capture_output=True)
+    return r.stdout.decode("utf-8", "replace") if r.returncode == 0 else ""
+
+
 def pull_latest(serial, out_dir, label=None):
     os.makedirs(out_dir, exist_ok=True)
-    tmp = os.path.join(out_dir, ".latest.json")
-    r = subprocess.run(["adb"] + (["-s", serial] if serial else []) + ["pull", f"{REMOTE_DIR}/latest.json", tmp], capture_output=True, text=True)
-    if r.returncode != 0:
+    data, base = "", None
+    for d in REMOTE_DIRS:
+        data = adb_cat(serial, f"{d}/latest.json")
+        if data.strip().startswith("{"):
+            base = d
+            break
+    if base is None:
         # Fallback: internal copy via run-as (debug build).
         data = adb(["exec-out", "run-as", PKG, "cat", "files/reports/latest.json"], serial, check=False)
         if not data.strip().startswith("{"):
             sys.exit("could not pull report (no run yet?)")
-        with open(tmp, "w") as f:
-            f.write(data)
-    with open(tmp) as f:
-        rep = json.load(f)
+    rep = json.loads(data)
     d = rep.get("device", {})
     stamp = rep.get("started", "")[:19].replace(":", "").replace("-", "").replace("T", "-")
     name = "-".join(x for x in [d.get("device", "dev"), (label or d.get("build_id", "")).replace(" ", "_"), stamp] if x)
     js = os.path.join(out_dir, name + ".json")
-    os.replace(tmp, js)
+    with open(js, "w") as f:
+        f.write(data)
     txt = os.path.join(out_dir, name + ".txt")
-    t = subprocess.run(["adb"] + (["-s", serial] if serial else []) + ["exec-out", "cat", f"{REMOTE_DIR}/latest.txt"], capture_output=True, text=True)
+    t = adb_cat(serial, f"{base}/latest.txt") if base else ""
     with open(txt, "w") as f:
-        f.write(t.stdout if t.returncode == 0 and t.stdout else render_text(rep))
+        f.write(t or render_text(rep))
+    if base:
+        lg = adb_cat(serial, f"{base}/latest.log")
+        if lg:
+            with open(os.path.join(out_dir, name + ".log"), "w") as f:
+                f.write(lg)
     return js, txt
 
 
@@ -93,6 +106,8 @@ def cmd_run(a):
     print(f"finished in {time.time() - t0:.0f} s")
     js, txt = pull_latest(a.serial, a.out, a.label)
     print(f"saved {js}\n      {txt}")
+    # `am instrument` ends the app process; reopen it so the phone shows the finished report.
+    adb(["shell", "am", "start", "-n", f"{PKG}/.MainActivity"], a.serial, check=False)
     show(js)
 
 

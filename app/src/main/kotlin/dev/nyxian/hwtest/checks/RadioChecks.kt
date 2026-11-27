@@ -145,7 +145,11 @@ object RadioChecks {
         c.shared["bt_a2dp_connected"] = ((got["a2dp"] as? Map<*, *>)?.get("connected_devices") as? Int ?: 0) > 0
         val core = listOf("a2dp", "headset")
         val missing = core.filter { got[it] !is Map<*, *> }
-        if (missing.isEmpty()) s.pass() else s.fail("profile proxy not obtainable: ${missing.joinToString()}")
+        val byTest = c.shared["bt_was_off"] == true
+        if (byTest) s.v("enabled_by_test", true)
+        if (missing.isEmpty()) s.pass()
+        else s.fail("profile proxy not obtainable: ${missing.joinToString()}" +
+            if (byTest) " (Bluetooth was off and enabled by this test via cmd bluetooth_manager; check again with Bluetooth enabled from the UI)" else "")
     }
 
     private fun btLeScan() = check("bt.le_scan", "Bluetooth LE scan", Mode.SEQUENTIAL, 25_000) { c, s ->

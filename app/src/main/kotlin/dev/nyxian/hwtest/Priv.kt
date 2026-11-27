@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit
  *           runs as uid 2000, NO shell syntax (no pipes, no redirects) - filter in Kotlin.
  * Commands passed to [run] therefore must not use pipes or redirects.
  */
-class Priv(private val ui: UiAutomation?) {
+class Priv(private val ui: UiAutomation?, private val logger: ((String) -> Unit)? = null) {
     @Volatile var root = false
         private set
     @Volatile var rootProbed = false
@@ -31,19 +31,21 @@ class Priv(private val ui: UiAutomation?) {
     }
 
     /** Runs [cmd] with the best tier available; null if no tier or failure. */
+    private fun note(tier: String, cmd: String) { logger?.invoke("   $ $cmd  [$tier]") }
+
     fun run(cmd: String, timeoutMs: Long = 20_000, maxBytes: Int = 8 shl 20): String? = when {
-        root -> try { execProcess(listOf("su", "-c", cmd), timeoutMs, maxBytes) } catch (_: Throwable) { null }
-        ui != null -> try { execUi(cmd, timeoutMs, maxBytes) } catch (_: Throwable) { null }
+        root -> { note("root", cmd); try { execProcess(listOf("su", "-c", cmd), timeoutMs, maxBytes) } catch (_: Throwable) { null } }
+        ui != null -> { note("shell", cmd); try { execUi(cmd, timeoutMs, maxBytes) } catch (_: Throwable) { null } }
         else -> null
     }
 
     /** Root-only command. */
     fun runRoot(cmd: String, timeoutMs: Long = 20_000, maxBytes: Int = 8 shl 20): String? =
-        if (!root) null else try { execProcess(listOf("su", "-c", cmd), timeoutMs, maxBytes) } catch (_: Throwable) { null }
+        if (!root) null else { note("root", cmd); try { execProcess(listOf("su", "-c", cmd), timeoutMs, maxBytes) } catch (_: Throwable) { null } }
 
     /** Runs [cmd] as shell uid even if root exists (needed for shell-only behaviour); falls back to root. */
     fun runShellFirst(cmd: String, timeoutMs: Long = 20_000): String? =
-        (if (ui != null) try { execUi(cmd, timeoutMs, 8 shl 20) } catch (_: Throwable) { null } else null)
+        (if (ui != null) { note("shell", cmd); try { execUi(cmd, timeoutMs, 8 shl 20) } catch (_: Throwable) { null } } else null)
             ?: runRoot(cmd, timeoutMs)
 
     /** Reads a file directly, falling back to a privileged `cat`. */
